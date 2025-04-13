@@ -1,0 +1,508 @@
+// src/prisma/schema.prisma
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL") // Base de datos para testing y migraciones
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// --- Enumeraciones (Enums) ---
+
+enum Role {
+  USER
+  ADMIN
+  SUPPLIER // Podría usarse para dar acceso a proveedores a ciertas partes del sistema
+}
+
+enum OrderStatus {
+  PENDING
+  PAYMENT_PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELED
+  REFUNDED
+  ON_HOLD
+  PARTIALLY_SHIPPED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  WAITING_FOR_CUSTOMER
+  WAITING_FOR_AGENT
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+  FREE_SHIPPING
+}
+
+enum AddressType {
+  SHIPPING
+  BILLING
+}
+
+// --- Modelos (Tablas) ---
+
+model User {
+  id        String  @id @default(uuid())
+  email     String  @unique
+  password  String
+  firstName String?
+  lastName  String?
+  isActive  Boolean @default(true) //  Añade este campo
+
+  roles                  Role[]          @default([USER])
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  twoFactorEnabled       Boolean         @default(false)
+  twoFactorSecret        String?
+  lastLogin              DateTime?
+  failedLoginAttempts    Int             @default(0)
+  lockoutUntil           DateTime?
+  passwordResetToken     String?         @unique
+  passwordResetExpires   DateTime?
+  emailVerificationToken String?         @unique
+  emailVerified          Boolean         @default(false)
+  phoneNumber            String?         @unique
+  phoneNumberVerified    Boolean         @default(false)
+  orders                 Order[]
+  reviews                Review[]
+  wishlistItems          WishlistItem[]
+  addresses              Address[]
+  cart                   Cart?
+  supportTickets         SupportTicket[]
+  searchHistories        SearchHistory[] // Relación 1:N con SearchHistory
+  TicketMessage          TicketMessage[]
+  SocialAccount          SocialAccount[]
+  wishlist               Wishlist? // <-- AÑADE ESTA LÍNEA para la relación 1:1
+
+  @@index([email])
+}
+
+// src/prisma/schema.prisma
+
+model Product {
+  id                     String             @id @default(uuid())
+  name                   String
+  description            String             @db.Text
+  price                  Decimal            @db.Decimal(10, 2)
+  sku                    String             @unique
+  stock                  Int                @default(0)
+  images                 String[]
+  isActive               Boolean            @default(true)
+  categories             Category[]
+  reviews                Review[]
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  supplier               Supplier?          @relation(fields: [supplierId], references: [id], onDelete: SetNull) //  Opcional y SetNull
+  supplierId             String? //  Opcional
+  dropshippingSku        String?
+  dropshippingPrice      Decimal?           @db.Decimal(10, 2)
+  dropshippingStock      Int?
+  dropshippingWeight     Float?
+  dropshippingDimensions String?
+  weight                 Float?
+  dimensions             String?
+  brand                  String?
+  attributes             ProductAttribute[]
+  slug                   String             @unique
+  orderItems             OrderItem[]
+  cartItems              CartItem[]
+  wishlistItem           WishlistItem[]
+  searchData             String?            @db.Text //  <--  SOLO para lectura
+
+  @@index([sku]) //Estos indices son opcionales.
+  @@index([slug])
+  @@index([supplierId])
+  @@index([name])
+  @@index([description])
+}
+
+model SocialAccount {
+  id         String @id @default(uuid())
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  provider   String // 'google', 'facebook', 'twitter', etc.
+  providerId String // ID del usuario en el proveedor
+
+  @@unique([provider, providerId])
+  @@index([userId])
+}
+
+// ... resto de tu schema.prisma ...
+
+model Supplier {
+  id                 String              @id @default(uuid())
+  name               String
+  website            String?
+  apiKey             String?
+  apiSecret          String?
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  products           Product[]
+  dropshippingOrders DropshippingOrder[]
+
+  @@index([name])
+}
+
+model Category {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  description String?    @db.Text
+  slug        String     @unique
+  image       String?
+  parent      Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  parentId    String?
+  children    Category[] @relation("CategoryHierarchy")
+  products    Product[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([name])
+  @@index([slug])
+  @@index([parentId])
+}
+
+model Order {
+  id         String      @id @default(uuid())
+  user       User?       @relation(fields: [userId], references: [id]) // Opcional para invitados
+  userId     String?
+  orderItems OrderItem[]
+
+  // Relación con la Dirección de Envío
+  shippingAddress   Address @relation("OrderToShippingAddress", fields: [shippingAddressId], references: [id], onDelete: Restrict) // Evita borrar dirección en uso
+  shippingAddressId String // Clave foránea para envío
+
+  // Relación con la Dirección de Facturación (¡AÑADIDA!)
+  billingAddress   Address @relation("OrderToBillingAddress", fields: [billingAddressId], references: [id], onDelete: Restrict) // Evita borrar dirección en uso
+  billingAddressId String // <-- AÑADIDO: Clave foránea para facturación
+
+  // Campos del pedido
+  shippingCost       Decimal             @db.Decimal(10, 2)
+  subtotal           Decimal             @db.Decimal(10, 2)
+  tax                Decimal             @db.Decimal(10, 2)
+  total              Decimal             @db.Decimal(10, 2)
+  status             OrderStatus         @default(PENDING)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  payment            Payment? // Relación opcional con el pago
+  trackingNumber     String?
+  guestName          String? // Para pedidos de invitados
+  guestEmail         String? // Para pedidos de invitados
+  orderNumber        String              @unique // Número de pedido único
+  notes              String?             @db.Text
+  dropshippingOrders DropshippingOrder[] // Relación con pedidos de dropshipping
+  // @@map("orders") // Mantén o quita según tu convención
+
+ discountAmount     Decimal?           @db.Decimal(10, 2) // Monto descontado
+  appliedPromotion   Promotion?         @relation(fields: [appliedPromotionId], references: [id], onDelete: SetNull) // Relación opcional con Promotion
+  appliedPromotionId String?            // Clave foránea opcional a Promotion
+  // Índices para optimizar consultas
+  @@index([userId])
+  @@index([shippingAddressId]) // <-- AÑADIDO
+  @@index([billingAddressId]) // <-- AÑADIDO
+  @@index([orderNumber, guestEmail])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id        String   @id @default(uuid())
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId   String
+  product   Product  @relation(fields: [productId], references: [id])
+  productId String
+  quantity  Int
+  price     Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId String
+  user      User?    @relation(fields: [userId], references: [id])
+  userId    String?
+  rating    Int      @default(0)
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  approved  Boolean  @default(false)
+
+  @@index([productId])
+  @@index([userId])
+  @@index([rating])
+}
+
+model Cart {
+  id        String     @id @default(uuid())
+  user      User?      @relation(fields: [userId], references: [id])
+  userId    String?    @unique
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([userId])
+}
+
+model CartItem {
+  id        String   @id @default(uuid())
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  cartId    String
+  product   Product  @relation(fields: [productId], references: [id])
+  productId String
+  quantity  Int
+  createdAt DateTime @default(now()) // <-- AÑADE ESTA LÍNEA
+  updatedAt DateTime @updatedAt
+
+  @@index([cartId])
+  @@index([productId])
+}
+
+model WishlistItem {
+  id String @id @default(uuid())
+
+  product    Product  @relation(fields: [productId], references: [id])
+  productId  String
+  createdAt  DateTime @default(now())
+  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade) // Si se borra la wishlist, se borran los items
+  wishlistId String
+  User       User?    @relation(fields: [userId], references: [id])
+  userId     String?
+
+  @@unique([wishlistId, productId]) // <-- CORREGIDO: usa wishlistId
+  @@index([wishlistId]) // <-- CORREGIDO: usa wishlistId
+  // --- FIN CORRECCIONES ---
+  @@index([productId])
+}
+
+model Wishlist {
+  id        String         @id @default(uuid())
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade) // Relación 1:1 obligatoria con User
+  userId    String         @unique // Clave foránea y asegura que un usuario solo tenga una wishlist
+  products  WishlistItem[] // La wishlist tiene muchos ítems
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  // @@map("wishlists") // Opcional: si usas mapeo de nombres
+}
+
+model Promotion {
+  id          String       @id @default(uuid())
+  code        String       @unique
+  description String?
+  discount    Decimal      @db.Decimal(5, 2)
+  type        DiscountType @default(PERCENTAGE)
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean      @default(true)
+  minPurchase Decimal?     @db.Decimal(10, 2)
+  maxDiscount Decimal?     @db.Decimal(10, 2)
+  appliesTo   String?
+  categoryId  String?
+  productId   String?
+  userId      String?
+  usageLimit  Int?
+  usedCount   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  orders             Order[] 
+  @@index([code])
+  @@index([isActive])
+  @@index([startDate, endDate])
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  order         Order         @relation(fields: [orderId], references: [id])
+  orderId       String        @unique
+  paymentMethod String
+  transactionId String?
+  amount        Decimal       @db.Decimal(10, 2)
+  status        PaymentStatus
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  originalData  Json?
+  last4         String?
+  cardBrand     String?
+  payerEmail    String?
+
+  @@index([orderId])
+  @@index([status])
+  @@index([paymentMethod])
+  @@index([transactionId])
+}
+
+model Address {
+  id                String      @id @default(uuid())
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade) // Relación obligatoria con User y borrado en cascada
+  userId            String // Clave foránea obligatoria
+  street            String
+  city              String
+  state             String // Provincia/Región/Estado
+  postalCode        String
+  country           String // Podrías considerar un Enum o tabla si limitas países
+  isDefaultShipping Boolean     @default(false) // <-- CAMBIO: Flag específico para envío
+  isDefaultBilling  Boolean     @default(false) // <-- CAMBIO: Flag específico para facturación
+  type              AddressType @default(SHIPPING) // Mantenido: Sigue siendo útil para categorizar
+  firstName         String? // Nombre del destinatario/facturación en esta dirección
+  lastName          String? // Apellido en esta dirección
+  phoneNumber       String? // Teléfono en esta dirección
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  // Relaciones inversas con Order (usando nombres de relación)
+  ordersShipping Order[] @relation("OrderToShippingAddress")
+  ordersBilling  Order[] @relation("OrderToBillingAddress")
+  // @@map("addresses") // Quita o mantén @@map según tu convención
+
+  @@index([userId])
+}
+
+model DropshippingOrder {
+  id             String   @id @default(uuid())
+  order          Order    @relation(fields: [orderId], references: [id])
+  orderId        String
+  supplier       Supplier @relation(fields: [supplierId], references: [id])
+  supplierId     String
+  externalId     String?
+  status         String
+  trackingNumber String?
+  originalData   Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([orderId, supplierId])
+  @@index([orderId])
+  @@index([supplierId])
+  @@index([externalId])
+}
+
+model SupportTicket {
+  id          String          @id @default(uuid())
+  user        User?           @relation(fields: [userId], references: [id])
+  userId      String?
+  subject     String
+  description String          @db.Text
+  status      TicketStatus    @default(OPEN)
+  priority    TicketPriority  @default(MEDIUM)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  messages    TicketMessage[] // Relación 1:N con TicketMessage
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model TicketMessage {
+  id              String        @id @default(uuid())
+  supportTicket   SupportTicket @relation(fields: [supportTicketId], references: [id], onDelete: Cascade)
+  supportTicketId String
+  user            User?         @relation(fields: [userId], references: [id]) // Quién envió el mensaje (usuario o admin)
+  userId          String?
+  message         String        @db.Text // El contenido del mensaje
+  createdAt       DateTime      @default(now())
+  isRead          Boolean       @default(false) // Para saber si el mensaje fue leído
+
+  @@index([supportTicketId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// --- Tablas Adicionales ---
+
+// Registro de auditoría
+model AuditLog {
+  id        String   @id @default(uuid())
+  action    String
+  userId    String?
+  entity    String
+  entityId  String
+  oldValue  Json?
+  newValue  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([createdAt]) // Importante para búsquedas por fecha
+}
+
+// Historial de búsquedas del usuario
+model SearchHistory {
+  id        String   @id @default(uuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  query     String // El término de búsqueda.
+  results   Int // Número de resultados encontrados (opcional).
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([query]) // Para búsquedas rápidas por término.
+  @@index([createdAt])
+}
+
+model Attribute {
+  id        String           @id @default(uuid())
+  name      String           @unique // "color", "size", "material"
+  values    AttributeValue[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@map("attributes")
+}
+
+model AttributeValue {
+  id          String             @id @default(uuid())
+  attribute   Attribute          @relation(fields: [attributeId], references: [id])
+  attributeId String
+  value       String // "rojo", "azul", "M", "L", "algodón"
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  products    ProductAttribute[]
+
+  @@map("attribute_values")
+}
+
+// Tabla de unión para la relación muchos a muchos
+model ProductAttribute {
+  id               String         @id @default(uuid())
+  product          Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId        String
+  attributeValue   AttributeValue @relation(fields: [attributeValueId], references: [id])
+  attributeValueId String
+
+  @@unique([productId, attributeValueId]) // Clave única compuesta
+  @@index([productId])
+  @@index([attributeValueId])
+  @@map("product_attributes") //Nombre de la tabla.
+}

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pago Confirmado - Pedido #<%= orderNumber %></title>
+    <style>/* ... (Estilos similares) ... */</style>
+</head>
+<body>
+     <div class="container">
+        <h1>¡Pago Confirmado!</h1>
+        <p>Hola <%= userName %>,</p>
+        <p>Hemos confirmado exitosamente el pago para tu pedido <strong>#<%= orderNumber %></strong>.</p>
+        <p>Monto: $<%= amountFormatted %></p>
+        <p>Método de Pago: <%= paymentMethod %></p>
+        <% if (transactionId) { %>
+            <p>ID de Transacción: <%= transactionId %></p>
+        <% } %>
+        <p>Tu pedido ahora está siendo procesado y te notificaremos cuando sea enviado.</p>
+         <p>Puedes ver los detalles de tu pedido aquí:</p>
+         <p><a href="<%= orderUrl %>">Ver mi pedido</a></p>
+        <br>
+        <p>Gracias por tu compra,</p>
+        <p>El equipo de <%= appName %></p>
+    </div>
+</body>
+</html>

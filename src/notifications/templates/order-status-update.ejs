@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Actualización Pedido #<%= orderNumber %></title>
+     <style>/* ... (Estilos similares a los otros correos) ... */</style>
+</head>
+<body>
+     <div class="container">
+        <h1>Actualización de tu Pedido #<%= orderNumber %></h1>
+        <p>Hola <%= userName %>,</p>
+        <p>El estado de tu pedido <strong>#<%= orderNumber %></strong> ha sido actualizado a: <strong><%= newStatus %></strong>.</p>
+
+        <% if (newStatus === 'SHIPPED' && trackingNumber) { %>
+            <p>¡Tu pedido ha sido enviado!</p>
+            <p>Puedes rastrearlo con el número de seguimiento: <strong><%= trackingNumber %></strong></p>
+            <% } else if (newStatus === 'DELIVERED') { %>
+            <p>¡Tu pedido ha sido entregado! Esperamos que lo disfrutes.</p>
+        <% } else if (newStatus === 'CANCELED' || newStatus === 'REFUNDED') { %>
+             <p>Tu pedido ha sido cancelado/reembolsado. Si tienes alguna pregunta, por favor contáctanos.</p>
+        <% } else { %>
+             <p>Te mantendremos informado sobre los próximos pasos.</p>
+        <% } %>
+
+        <p>Puedes ver los detalles de tu pedido aquí:</p>
+        <p><a href="<%= orderUrl %>">Ver mi pedido</a></p>
+
+        <br>
+        <p>Saludos,</p>
+        <p>El equipo de <%= appName %></p>
+    </div>
+</body>
+</html>

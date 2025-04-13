@@ -1,0 +1,86 @@
+// src/modules/auth/auth.controller.ts
+import { Controller, Post, Body, Res, UseGuards } from '@nestjs/common'; //  Importa UseGuards
+import { AuthService } from './auth.service';
+import { LoginDto } from './dto/login.dto';
+import { Public } from 'src/common/decorators/public.decorator';
+import { Response } from 'express'; //  Importa Response
+import { TwoFactorAuthService } from './two-factor-auth.service';
+import { TwoFactorAuthDto } from './dto/two-factor-auth.dto';
+import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { User } from '@prisma/client';
+//CSRF
+import { CsrfInterceptor } from 'src/common/interceptors/csrf.interceptor';
+import { UseInterceptors } from '@nestjs/common';
+import { RegisterUserDto } from './dto/register-user.dto';
+
+@Controller('auth')
+@UseInterceptors(CsrfInterceptor) //  Aplica CsrfInterceptor a *nivel de controlador*
+export class AuthController {
+  constructor(
+    private readonly authService: AuthService,
+    private readonly twoFactorAuthService: TwoFactorAuthService,
+  ) {}
+
+    @Public() // La ruta de registro es pública
+    @Post('register')
+    async register(@Body() registerDto: RegisterUserDto) {
+    return this.authService.register(registerDto);
+    }
+
+    @Public() //  ¡Importante!  La ruta de login es pública
+    @Post('login')  //  POST /auth/login
+    async login(@Body() loginDto: LoginDto, @Res({ passthrough: true }) response: Response) {
+        const { accessToken, refreshToken, user } = await this.authService.login(loginDto); //Usa el servicio.
+
+        // Establecer la cookie HttpOnly para el access token
+        response.cookie('access_token', accessToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production', // HTTPS en producción
+            sameSite: 'strict', // o 'lax', según tus necesidades
+            path: '/',         // o un path más específico (ej: /api)
+            // expires:  Opcional:  Podrías establecer una expiración explícita (debería coincidir con la expiración del JWT)
+        });
+
+        // Establecer la cookie HttpOnly para el refresh token
+        response.cookie('refresh_token', refreshToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'strict',
+            path: '/',
+            expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) //  Ejemplo: expira en 7 días
+        });
+
+        return { message: 'Login successful', user, "token":accessToken,"refresh_token":refreshToken }
+    }
+
+
+  // ... (resto de los métodos: refresh, 2FA) ...
+    @Public() //Debe ser publico, ya que el usuario debe refrescar el token sin estar autenticado.
+    @Post('refresh')
+    async refresh(@Body('refreshToken') refreshToken: string) { //Recibe el token en el body
+        return this.authService.refreshAccessToken(refreshToken);
+    }
+
+        // --------- 2FA ---------
+    @Post('2fa/generate')
+    @UseGuards(JwtAuthGuard) // Protegido con JWT
+    async generateTwoFactorSecret(@CurrentUser() user: User) {
+    return this.twoFactorAuthService.generateTwoFactorSecret(user);
+    }
+
+    @Post('2fa/verify')
+    @UseGuards(JwtAuthGuard) // Protegido con JWT
+    async verifyTwoFactorToken(
+    @CurrentUser() user: User,
+    @Body() twoFactorAuthDto: TwoFactorAuthDto, // DTO con el código 2FA
+    ) {
+    return this.twoFactorAuthService.verifyTwoFactorToken(user, twoFactorAuthDto.code);
+    }
+
+    @Post('2fa/disable') //Deshabilitar el 2fa
+    @UseGuards(JwtAuthGuard)
+    async disableTwoFactor(@CurrentUser() user: User) {
+    return this.twoFactorAuthService.disableTwoFactor(user)
+    }
+}

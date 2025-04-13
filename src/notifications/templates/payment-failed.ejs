@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Problema con el Pago - Pedido #<%= orderNumber %></title>
+     <style>/* ... (Estilos similares) ... */</style>
+</head>
+<body>
+     <div class="container">
+        <h1>Problema con tu Pago</h1>
+        <p>Hola <%= userName %>,</p>
+        <p>Hemos encontrado un problema al procesar el pago para tu pedido <strong>#<%= orderNumber %></strong> por un monto de $<%= amountFormatted %>.</p>
+        <% if (typeof failureReason !== 'undefined' && failureReason) { %>
+            <p>Motivo: <%= failureReason %></p> <% } %>
+         <p>Por favor, revisa la información de pago o intenta con otro método.</p>
+         <% if (typeof checkoutUrl !== 'undefined' && checkoutUrl) { %>
+             <p>Puedes intentar completar tu pago aquí:</p>
+             <p><a href="<%= checkoutUrl %>">Continuar al Pago</a></p>
+         <% } else { %>
+              <p>Puedes ver los detalles de tu pedido aquí:</p>
+              <p><a href="<%= orderUrl %>">Ver mi pedido</a></p>
+         <% } %>
+         <p>Si necesitas ayuda, por favor contáctanos.</p>
+        <br>
+        <p>Saludos,</p>
+        <p>El equipo de <%= appName %></p>
+    </div>
+</body>
+</html>
